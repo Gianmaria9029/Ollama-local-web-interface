@@ -73,3 +73,4 @@ Progetto sviluppato per utilizzo reale in ambito didattico e demo aziendali.
 ## Autore
 Gianmaria Gori  
 [LinkedIn](https://www.linkedin.com/in/gianmariagori/)
+[Portfolio professionale](https://gianmaria.dev/) · [Progetti AI](https://gianmaria.dev/progetti/ai/)
