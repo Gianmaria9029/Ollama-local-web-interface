@@ -38,7 +38,7 @@ Versione originale del progetto, ispirata a Evangelion (Unità 01), con UI più 
 - Streaming della risposta
 - Selezione modelli disponibili
 - Prompt di sistema modificabile
-- Esportazione conversazioni
+- Esportazione conversazioni (versione neutra)
 - Supporto blocchi <think>
 
 ---
@@ -47,11 +47,13 @@ Versione originale del progetto, ispirata a Evangelion (Unità 01), con UI più 
 - Ollama attivo
 - Almeno un modello installato
 
+Le due interfacce non richiedono framework o build tool. I font sono caricati da Google Fonts se disponibili; la grafica usa i font di fallback in assenza di connessione. In base all'origine da cui viene aperta la pagina, può essere necessario configurare le origini consentite in Ollama.
+
 ---
 
 ## Avvio
 1. Avvia Ollama  
-2. Apri `EVA_Standard_Interface.html`  
+2. Apri `EVA_Interface.html` (versione neutra) oppure `EVA01_Interface.html` (tema Evangelion)  
 3. Imposta host (default: localhost)  
 4. Seleziona modello  
 5. Inizia la chat  

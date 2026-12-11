@@ -794,6 +794,21 @@ function renderContenuto(el, testo, thinkTesto, thinkDiv, inCorso) {
 }
 
 // ── Invia messaggio ──
+// Lettura NDJSON: conserva i record incompleti tra chunk di rete.
+async function* readNDJSONLines(reader, decoder = new TextDecoder()) {
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = done ? '' : lines.pop();
+    for (const line of lines) {
+      if (line.trim()) yield line;
+    }
+    if (done) break;
+  }
+}
+
 async function inviaMess() {
   const testo = inputEl.value.trim();
   if (!testo || streaming) return;
@@ -855,69 +870,59 @@ async function inviaMess() {
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
     const reader = res.body.getReader();
-    const dec    = new TextDecoder();
     let tokContati = 0;
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    for await (const riga of readNDJSONLines(reader)) {
+      let obj;
+      try { obj = JSON.parse(riga); } catch { continue; }
 
-      const chunk = dec.decode(value, { stream: true });
-      const righe = chunk.split('\n').filter(l => l.trim());
+      const delta = obj?.message?.content ?? '';
 
-      for (const riga of righe) {
-        let obj;
-        try { obj = JSON.parse(riga); } catch { continue; }
-
-        const delta = obj?.message?.content ?? '';
-        if (!delta) continue;
-
-        // Parser <think>
-        let resto = delta;
-        while (resto) {
-          if (!inThink) {
-            const inizio_t = resto.indexOf('<think>');
-            if (inizio_t !== -1) {
-              const prima = resto.slice(0, inizio_t);
-              if (prima) testoCompleto += prima;
-              inThink = true;
-              resto   = resto.slice(inizio_t + 7);
-              thinkDiv = document.createElement('div');
-              thinkDiv.className = 'blocco-think';
-              thinkDiv.innerHTML = `<div class="th-header"><span>Ragionamento…</span><span class="th-toggle">▸ espandi</span></div><div class="th-corpo"></div>`;
-              thinkDiv.addEventListener('click', () => {
-                thinkDiv.classList.toggle('espanso');
-                thinkDiv.querySelector('.th-toggle').textContent =
-                  thinkDiv.classList.contains('espanso') ? '▾ riduci' : '▸ espandi';
-              });
-            } else {
-              testoCompleto += resto;
-              resto = '';
+      // Parser <think>
+      let resto = delta;
+      while (resto) {
+        if (!inThink) {
+          const inizio_t = resto.indexOf('<think>');
+          if (inizio_t !== -1) {
+            const prima = resto.slice(0, inizio_t);
+            if (prima) testoCompleto += prima;
+            inThink = true;
+            resto   = resto.slice(inizio_t + 7);
+            thinkDiv = document.createElement('div');
+            thinkDiv.className = 'blocco-think';
+            thinkDiv.innerHTML = `<div class="th-header"><span>Ragionamento…</span><span class="th-toggle">▸ espandi</span></div><div class="th-corpo"></div>`;
+            thinkDiv.addEventListener('click', () => {
+              thinkDiv.classList.toggle('espanso');
+              thinkDiv.querySelector('.th-toggle').textContent =
+                thinkDiv.classList.contains('espanso') ? '▾ riduci' : '▸ espandi';
+            });
+          } else {
+            testoCompleto += resto;
+            resto = '';
+          }
+        } else {
+          const fine_t = resto.indexOf('</think>');
+          if (fine_t !== -1) {
+            thinkTesto += resto.slice(0, fine_t);
+            inThink     = false;
+            resto        = resto.slice(fine_t + 8);
+            if (thinkDiv) {
+              thinkDiv.querySelector('.th-header span:first-child').textContent = 'Ragionamento';
             }
           } else {
-            const fine_t = resto.indexOf('</think>');
-            if (fine_t !== -1) {
-              thinkTesto += resto.slice(0, fine_t);
-              inThink     = false;
-              resto        = resto.slice(fine_t + 8);
-              if (thinkDiv) {
-                thinkDiv.querySelector('.th-header span:first-child').textContent = 'Ragionamento';
-              }
-            } else {
-              thinkTesto += resto;
-              resto = '';
-            }
+            thinkTesto += resto;
+            resto = '';
           }
         }
-
-        renderContenuto(testoEl, testoCompleto, thinkTesto, thinkDiv, !obj.done);
-
-        if (obj.eval_count) {
-          tokContati = obj.eval_count;
-          aggiornaBudget(tokContati);
-        }
-        msgEl.scrollTop = msgEl.scrollHeight;
       }
+
+      renderContenuto(testoEl, testoCompleto, thinkTesto, thinkDiv, !obj.done);
+
+      if (obj.eval_count) {
+        tokContati = obj.eval_count;
+        aggiornaBudget(tokContati);
+      }
+      msgEl.scrollTop = msgEl.scrollHeight;
     }
 
     // Render finale senza cursore

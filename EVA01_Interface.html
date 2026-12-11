@@ -954,6 +954,21 @@
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
 
+  // Lettura NDJSON: conserva i record incompleti tra chunk di rete.
+  async function* readNDJSONLines(reader, decoder = new TextDecoder()) {
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = done ? '' : lines.pop();
+      for (const line of lines) {
+        if (line.trim()) yield line;
+      }
+      if (done) break;
+    }
+  }
+
   async function sendMessage() {
     const text = userInput.value.trim();
     if (!text || isStreaming) return;
@@ -1016,72 +1031,62 @@
       }
 
       const reader = res.body.getReader();
-      const dec = new TextDecoder();
       let totalTokens = 0;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      for await (const line of readNDJSONLines(reader)) {
+        let obj;
+        try { obj = JSON.parse(line); } catch { continue; }
 
-        const chunk = dec.decode(value, { stream: true });
-        const lines = chunk.split('\n').filter(l => l.trim());
+        const delta = obj?.message?.content ?? '';
 
-        for (const line of lines) {
-          let obj;
-          try { obj = JSON.parse(line); } catch { continue; }
-
-          const delta = obj?.message?.content ?? '';
-          if (!delta) continue;
-
-          let remaining = delta;
-          while (remaining) {
-            if (!inThinking) {
-              const tStart = remaining.indexOf('<think>');
-              if (tStart !== -1) {
-                const before = remaining.slice(0, tStart);
-                if (before) fullText += before;
-                inThinking = true;
-                remaining = remaining.slice(tStart + 7);
-                thinkingDiv = document.createElement('div');
-                thinkingDiv.className = 'thinking-block';
-                thinkingDiv.innerHTML = `<div class="th-header"><span>⟨MAGI_PROCESS⟩ — INTERNAL COGNITION</span><span>▸ EXPAND</span></div><div class="th-body"></div>`;
-                thinkingDiv.addEventListener('click', () => {
-                  thinkingDiv.classList.toggle('expanded');
-                  thinkingDiv.querySelector('.th-header span:last-child').textContent =
-                    thinkingDiv.classList.contains('expanded') ? '▾ COLLAPSE' : '▸ EXPAND';
-                });
-                thinkingBody = thinkingDiv.querySelector('.th-body');
-              } else {
-                fullText += remaining;
-                remaining = '';
-              }
+        let remaining = delta;
+        while (remaining) {
+          if (!inThinking) {
+            const tStart = remaining.indexOf('<think>');
+            if (tStart !== -1) {
+              const before = remaining.slice(0, tStart);
+              if (before) fullText += before;
+              inThinking = true;
+              remaining = remaining.slice(tStart + 7);
+              thinkingDiv = document.createElement('div');
+              thinkingDiv.className = 'thinking-block';
+              thinkingDiv.innerHTML = `<div class="th-header"><span>⟨MAGI_PROCESS⟩ — INTERNAL COGNITION</span><span>▸ EXPAND</span></div><div class="th-body"></div>`;
+              thinkingDiv.addEventListener('click', () => {
+                thinkingDiv.classList.toggle('expanded');
+                thinkingDiv.querySelector('.th-header span:last-child').textContent =
+                  thinkingDiv.classList.contains('expanded') ? '▾ COLLAPSE' : '▸ EXPAND';
+              });
+              thinkingBody = thinkingDiv.querySelector('.th-body');
             } else {
-              const tEnd = remaining.indexOf('</think>');
-              if (tEnd !== -1) {
-                thinkingText += remaining.slice(0, tEnd);
-                inThinking = false;
-                remaining = remaining.slice(tEnd + 8);
-              } else {
-                thinkingText += remaining;
-                remaining = '';
-              }
-              if (thinkingBody) thinkingBody.textContent = thinkingText;
+              fullText += remaining;
+              remaining = '';
             }
+          } else {
+            const tEnd = remaining.indexOf('</think>');
+            if (tEnd !== -1) {
+              thinkingText += remaining.slice(0, tEnd);
+              inThinking = false;
+              remaining = remaining.slice(tEnd + 8);
+            } else {
+              thinkingText += remaining;
+              remaining = '';
+            }
+            if (thinkingBody) thinkingBody.textContent = thinkingText;
           }
-
-          contentEl.innerHTML = '';
-          if (thinkingDiv) contentEl.appendChild(thinkingDiv);
-          const textNode = document.createTextNode(fullText);
-          contentEl.appendChild(textNode);
-          if (!obj.done) {
-            const cur = document.createElement('span');
-            cur.className = 'cursor';
-            contentEl.appendChild(cur);
-          }
-
-          if (obj.eval_count) totalTokens = obj.eval_count;
-          messagesEl.scrollTop = messagesEl.scrollHeight;
         }
+
+        contentEl.innerHTML = '';
+        if (thinkingDiv) contentEl.appendChild(thinkingDiv);
+        const textNode = document.createTextNode(fullText);
+        contentEl.appendChild(textNode);
+        if (!obj.done) {
+          const cur = document.createElement('span');
+          cur.className = 'cursor';
+          contentEl.appendChild(cur);
+        }
+
+        if (obj.eval_count) totalTokens = obj.eval_count;
+        messagesEl.scrollTop = messagesEl.scrollHeight;
       }
 
       clearInterval(syncAnim);
